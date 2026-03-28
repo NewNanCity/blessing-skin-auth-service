@@ -24,6 +24,12 @@
 3. 解压压缩包
 4. 在 BlessingSkin 的管理面板中启用插件
 
+### 发布包
+
+- GitHub Release 附件名称为 `blessing-skin-auth-service-<version>.zip`
+- 发布包包含 `assets`、`lang`、`src`、`vendor`、`views`、根目录 `*.php`、`composer.json`、`composer.lock`、`package.json`、`README.md`、`LICENSE`
+- 当前发布仍以语法检查为主，未经过完整宿主回归测试；若遇到问题，欢迎提交 issue 并附带日志
+
 ## 使用方法
 
 ### 管理员

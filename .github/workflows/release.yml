@@ -1,0 +1,67 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read version from package.json
+        id: version
+        run: |
+          version="$(php -r 'echo json_decode(file_get_contents("package.json"), true)["version"];')"
+          echo "value=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure tag matches package version
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v${{ steps.version.outputs.value }}" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version v${{ steps.version.outputs.value }}"
+            exit 1
+          fi
+
+      - name: Build release archive
+        run: |
+          archive="blessing-skin-auth-service-${{ steps.version.outputs.value }}.zip"
+          zip -r "$archive" \
+            assets \
+            lang \
+            src \
+            vendor \
+            views \
+            ./*.php \
+            composer.json \
+            composer.lock \
+            package.json \
+            README.md \
+            LICENSE
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          body: |
+            ## Summary
+
+            - 发布 `blessing-skin-auth-service-${{ steps.version.outputs.value }}.zip`
+            - 包含本轮 OAuth/OIDC/SAML 兼容性与安全修复
+
+            ## Validation
+
+            - 已完成 PHP 语法检查
+            - 未经过完整宿主回归测试
+
+            ## Feedback
+
+            如果你在真实 Blessing Skin 环境中遇到问题，欢迎提交 issue 并附带版本与日志。
+          files: blessing-skin-auth-service-${{ steps.version.outputs.value }}.zip
