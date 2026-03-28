@@ -35,15 +35,17 @@ Route::prefix('oauth')
         Route::get('authorize', 'OAuthController@showAuthorizePage');
         Route::post('authorize', 'OAuthController@handleAuthorize');
 
-        // 令牌端点
-        Route::post('token', 'OAuthController@issueToken');
-
         // 用户信息端点
         Route::get('userinfo', 'OAuthController@getUserInfo');
 
         // JWKS 端点
         Route::get('jwks', 'OidcController@jwks');
     });
+
+// 第三方客户端不会持有 Blessing Skin 的 CSRF token，但 token 端点仍需要 web 组的其余能力。
+Route::post('oauth/token', 'OAuthController@issueToken')
+    ->middleware(['web'])
+    ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
 
 // OIDC 配置端点 (不应有 oauth 前缀)
 Route::middleware(['web'])
@@ -60,11 +62,13 @@ Route::prefix('saml')
         Route::get('login', 'SamlController@login');
 
         // SAML 断言消费服务（ACS）端点
-        Route::post('acs', 'SamlController@acs');
+        Route::post('acs', 'SamlController@acs')
+            ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
 
         // SAML 单点登出（SLO）端点
         Route::get('slo', 'SamlController@slo');
-        Route::post('slo', 'SamlController@slo');
+        Route::post('slo', 'SamlController@slo')
+            ->withoutMiddleware([\App\Http\Middleware\VerifyCsrfToken::class]);
     });
 
 // 管理员 API 路由

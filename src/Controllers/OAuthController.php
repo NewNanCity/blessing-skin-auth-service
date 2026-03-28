@@ -60,6 +60,35 @@ class OAuthController extends Controller
         // 添加CSRF保护，但排除令牌端点、用户信息端点和测试端点
         $this->middleware('web');
     }
+
+    protected function findClientByIdentifier(string $clientIdentifier): ?Client
+    {
+        return Client::findActiveByIdentifier($clientIdentifier);
+    }
+
+    protected function extractClientCredentials(Request $request): array
+    {
+        $clientId = $request->input('client_id');
+        $clientSecret = $request->input('client_secret');
+        $authorization = $request->header('Authorization', '');
+
+        if (strpos($authorization, 'Basic ') === 0) {
+            $decoded = base64_decode(substr($authorization, 6), true);
+            if ($decoded !== false) {
+                [$basicClientId, $basicClientSecret] = array_pad(explode(':', $decoded, 2), 2, null);
+
+                if ($clientId === null || $clientId === '') {
+                    $clientId = $basicClientId;
+                }
+
+                if ($clientSecret === null || $clientSecret === '') {
+                    $clientSecret = $basicClientSecret;
+                }
+            }
+        }
+
+        return [$clientId, $clientSecret];
+    }
     /**
      * 显示授权页面
      *
@@ -78,23 +107,17 @@ class OAuthController extends Controller
         ]);
 
         if ($validator->fails()) {
-            return redirect()->to($request->input('redirect_uri', '/'))
-                ->withErrors($validator)
-                ->withInput();
+            abort(400, $validator->errors()->first());
         }
 
-        $client = Client::where('client_id', $request->input('client_id'))
-            ->where('revoked', false)
-            ->first();
+        $client = $this->findClientByIdentifier($request->input('client_id'));
 
         if (!$client) {
-            return redirect()->to($request->input('redirect_uri'))
-                ->with('error', trans('BlessingSkin\\AuthService::oauth.client-not-found'));
+            abort(400, trans('BlessingSkin\\AuthService::oauth.client-not-found'));
         }
 
         if ($client->redirect_uri !== $request->input('redirect_uri')) {
-            return redirect()->to($request->input('redirect_uri'))
-                ->with('error', trans('BlessingSkin\\AuthService::oauth.redirect-uri-mismatch'));
+            abort(400, trans('BlessingSkin\\AuthService::oauth.redirect-uri-mismatch'));
         }
 
         if (!Auth::check()) {
@@ -126,23 +149,17 @@ class OAuthController extends Controller
         ]);
 
         if ($validator->fails()) {
-            return redirect()->to($request->input('redirect_uri', '/'))
-                ->withErrors($validator)
-                ->withInput();
+            abort(400, $validator->errors()->first());
         }
 
-        $client = Client::where('client_id', $request->input('client_id'))
-            ->where('revoked', false)
-            ->first();
+        $client = $this->findClientByIdentifier($request->input('client_id'));
 
         if (!$client) {
-            return redirect()->to($request->input('redirect_uri'))
-                ->with('error', trans('BlessingSkin\\AuthService::oauth.client-not-found'));
+            abort(400, trans('BlessingSkin\\AuthService::oauth.client-not-found'));
         }
 
         if ($client->redirect_uri !== $request->input('redirect_uri')) {
-            return redirect()->to($request->input('redirect_uri'))
-                ->with('error', trans('BlessingSkin\\AuthService::oauth.redirect-uri-mismatch'));
+            abort(400, trans('BlessingSkin\\AuthService::oauth.redirect-uri-mismatch'));
         }
 
         if (!Auth::check()) {
@@ -269,7 +286,13 @@ class OAuthController extends Controller
      */
     public function issueToken(Request $request)
     {
-        $validator = Validator::make($request->all(), [
+        [$clientId, $clientSecret] = $this->extractClientCredentials($request);
+
+        $validator = Validator::make([
+            'grant_type' => $request->input('grant_type'),
+            'client_id' => $clientId,
+            'client_secret' => $clientSecret,
+        ], [
             'grant_type' => 'required|string|in:authorization_code,refresh_token,client_credentials,password',
             'client_id' => 'required|string',
             'client_secret' => 'required|string',
@@ -282,10 +305,7 @@ class OAuthController extends Controller
             ], 400);
         }
 
-        $client = Client::where('client_id', $request->input('client_id'))
-            ->where('client_secret', $request->input('client_secret'))
-            ->where('revoked', false)
-            ->first();
+        $client = Client::authenticateActive($clientId, $clientSecret);
 
         if (!$client) {
             return response()->json([
@@ -369,6 +389,13 @@ class OAuthController extends Controller
         $scopes = explode(' ', $authCode->scopes);
         $isOpenId = in_array('openid', $scopes);
 
+        if ($isOpenId && empty($authCode->nonce)) {
+            return response()->json([
+                'error' => 'invalid_request',
+                'error_description' => trans('BlessingSkin\\AuthService::oauth.missing-nonce'),
+            ], 400);
+        }
+
         // 生成访问令牌
         try {
             $accessToken = $this->jwtService->generateAccessToken(
@@ -411,6 +438,7 @@ class OAuthController extends Controller
         $refreshToken = RefreshToken::create([
             'id' => $refreshTokenJwt,
             'access_token_id' => $token->id,
+            'nonce' => $isOpenId ? $authCode->nonce : null,
             'revoked' => false,
             'expires_at' => Carbon::now()->addDays(option('oauth_refresh_token_lifetime', 30)),
         ]);
@@ -426,14 +454,6 @@ class OAuthController extends Controller
 
         // 如果请求包含 openid 作用域，生成 ID 令牌
         if ($isOpenId) {
-            // 检查是否有 nonce
-            if (empty($authCode->nonce)) {
-                return response()->json([
-                    'error' => 'invalid_request',
-                    'error_description' => trans('BlessingSkin\\AuthService::oauth.missing-nonce'),
-                ], 400);
-            }
-
             // 准备用户数据 - 只存储必要信息，其他信息通过userinfo端点获取
             $userData = [];
 
@@ -586,6 +606,7 @@ class OAuthController extends Controller
         $newRefreshToken = RefreshToken::create([
             'id' => $newRefreshTokenJwt,
             'access_token_id' => $token->id,
+            'nonce' => $refreshToken->nonce,
             'revoked' => false,
             'expires_at' => Carbon::now()->addDays(option('oauth_refresh_token_lifetime', 30)),
         ]);
@@ -601,13 +622,13 @@ class OAuthController extends Controller
 
         // 如果请求包含 openid 作用域，生成新的 ID 令牌
         if ($isOpenId) {
-            // 获取原始授权码中的nonce
-            $authCode = AuthCode::where('user_id', $accessToken->user_id)
-                ->where('client_id', $client->id)
-                ->orderBy('expires_at', 'desc')
-                ->first();
-
-            $nonce = $authCode ? $authCode->nonce : $this->oidcService->generateNonce();
+            $nonce = $refreshToken->nonce;
+            if (empty($nonce)) {
+                return response()->json([
+                    'error' => 'invalid_request',
+                    'error_description' => trans('BlessingSkin\\AuthService::oauth.missing-nonce'),
+                ], 400);
+            }
 
             // 准备用户数据 - 只存储必要信息，其他信息通过userinfo端点获取
             $userData = [];
@@ -711,6 +732,7 @@ class OAuthController extends Controller
             'username' => 'required|string',
             'password' => 'required|string',
             'scope' => 'nullable|string',
+            'nonce' => 'nullable|string',
         ]);
 
         if ($validator->fails()) {
@@ -789,6 +811,7 @@ class OAuthController extends Controller
         $refreshToken = RefreshToken::create([
             'id' => $refreshTokenJwt,
             'access_token_id' => $token->id,
+            'nonce' => null,
             'revoked' => false,
             'expires_at' => Carbon::now()->addDays(option('oauth_refresh_token_lifetime', 30)),
         ]);
@@ -804,8 +827,8 @@ class OAuthController extends Controller
 
         // 如果请求包含 openid 作用域，生成 ID 令牌
         if ($isOpenId) {
-            // 生成随机nonce
-            $nonce = $this->oidcService->generateNonce();
+            $nonce = $request->input('nonce', $this->oidcService->generateNonce());
+            $refreshToken->update(['nonce' => $nonce]);
 
             // 准备用户数据 - 只存储必要信息，其他信息通过userinfo端点获取
             $userData = [];

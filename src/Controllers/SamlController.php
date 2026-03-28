@@ -77,23 +77,15 @@ class SamlController extends Controller
             ]);
 
             // 查找客户端
-            $client = Client::where('id', $request->input('client_id'))->first();
+            $client = Client::findActiveByIdentifier($request->input('client_id'));
 
             if (!$client) {
-                return redirect()->to($request->input('redirect_uri') . '?' . http_build_query([
-                    'error' => 'invalid_client',
-                    'error_description' => trans('BlessingSkin\\AuthService::oauth.client-not-found'),
-                    'state' => $request->input('state'),
-                ]));
+                abort(400, trans('BlessingSkin\\AuthService::oauth.client-not-found'));
             }
 
             // 验证重定向URI
             if ($client->redirect_uri !== $request->input('redirect_uri')) {
-                return redirect()->to($request->input('redirect_uri') . '?' . http_build_query([
-                    'error' => 'invalid_request',
-                    'error_description' => trans('BlessingSkin\\AuthService::oauth.redirect-uri-mismatch'),
-                    'state' => $request->input('state'),
-                ]));
+                abort(400, trans('BlessingSkin\\AuthService::oauth.redirect-uri-mismatch'));
             }
 
             // 保存请求参数到会话

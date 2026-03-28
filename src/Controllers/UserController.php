@@ -3,6 +3,8 @@
 namespace BlessingSkin\AuthService\Controllers;
 
 use BlessingSkin\AuthService\Authorization;
+use BlessingSkin\AuthService\RefreshToken;
+use BlessingSkin\AuthService\Token;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 
@@ -51,8 +53,15 @@ class UserController extends Controller
             ->where('client_id', $clientId)
             ->update(['revoked' => true]);
 
+        $accessTokenIds = Token::where('user_id', $userId)
+            ->where('client_id', $clientId)
+            ->pluck('id');
+
+        RefreshToken::whereIn('access_token_id', $accessTokenIds)
+            ->update(['revoked' => true]);
+
         // 撤销访问令牌
-        \BlessingSkin\AuthService\Token::where('user_id', $userId)
+        Token::where('user_id', $userId)
             ->where('client_id', $clientId)
             ->update(['revoked' => true]);
 

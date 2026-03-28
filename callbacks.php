@@ -3,9 +3,9 @@
 use App\Events\PluginWasEnabled;
 use App\Events\PluginWasDisabled;
 use App\Events\PluginWasDeleted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Str;
 
 return [
     PluginWasEnabled::class => function () {
@@ -15,9 +15,14 @@ return [
                 $table->increments('id');
                 $table->integer('user_id')->nullable()->index(); // 添加user_id字段以兼容Laravel Passport
                 $table->string('name');
-                $table->string('client_id', 100)->unique();
-                $table->string('client_secret', 100);
-                $table->text('redirect_uri');
+                $table->string('client_id', 100)->nullable()->unique();
+                $table->string('client_secret', 100)->nullable();
+                $table->string('secret', 100)->nullable();
+                $table->string('provider')->nullable();
+                $table->text('redirect_uri')->nullable();
+                $table->text('redirect')->nullable();
+                $table->boolean('personal_access_client')->default(false);
+                $table->boolean('password_client')->default(false);
                 $table->text('description')->nullable();
                 $table->boolean('revoked')->default(false);
                 $table->timestamps();
@@ -28,6 +33,59 @@ return [
                 Schema::table('oauth_clients', function (Blueprint $table) {
                     $table->integer('user_id')->nullable()->index()->after('id');
                 });
+            }
+
+            if (!Schema::hasColumn('oauth_clients', 'secret')) {
+                Schema::table('oauth_clients', function (Blueprint $table) {
+                    $table->string('secret', 100)->nullable()->after('client_secret');
+                });
+            }
+
+            if (!Schema::hasColumn('oauth_clients', 'provider')) {
+                Schema::table('oauth_clients', function (Blueprint $table) {
+                    $table->string('provider')->nullable()->after('secret');
+                });
+            }
+
+            if (!Schema::hasColumn('oauth_clients', 'redirect')) {
+                Schema::table('oauth_clients', function (Blueprint $table) {
+                    $table->text('redirect')->nullable()->after('redirect_uri');
+                });
+            }
+
+            if (!Schema::hasColumn('oauth_clients', 'personal_access_client')) {
+                Schema::table('oauth_clients', function (Blueprint $table) {
+                    $table->boolean('personal_access_client')->default(false)->after('redirect');
+                });
+            }
+
+            if (!Schema::hasColumn('oauth_clients', 'password_client')) {
+                Schema::table('oauth_clients', function (Blueprint $table) {
+                    $table->boolean('password_client')->default(false)->after('personal_access_client');
+                });
+            }
+
+            DB::table('oauth_clients')
+                ->whereNull('secret')
+                ->update(['secret' => DB::raw('client_secret')]);
+
+            DB::table('oauth_clients')
+                ->whereNull('client_secret')
+                ->update(['client_secret' => DB::raw('secret')]);
+
+            DB::table('oauth_clients')
+                ->whereNull('redirect')
+                ->update(['redirect' => DB::raw('redirect_uri')]);
+
+            DB::table('oauth_clients')
+                ->whereNull('redirect_uri')
+                ->update(['redirect_uri' => DB::raw('redirect')]);
+
+            $driver = DB::getDriverName();
+            if (in_array($driver, ['mysql', 'mariadb'], true)) {
+                DB::statement('ALTER TABLE oauth_clients MODIFY client_id VARCHAR(100) NULL');
+                DB::statement('ALTER TABLE oauth_clients MODIFY client_secret VARCHAR(100) NULL');
+                DB::statement('ALTER TABLE oauth_clients MODIFY redirect_uri TEXT NULL');
             }
         }
 
@@ -62,8 +120,13 @@ return [
             Schema::create('oauth_refresh_tokens', function (Blueprint $table) {
                 $table->string('id', 100)->primary();
                 $table->string('access_token_id', 100)->index();
+                $table->string('nonce')->nullable();
                 $table->boolean('revoked')->default(false);
                 $table->dateTime('expires_at')->nullable();
+            });
+        } elseif (!Schema::hasColumn('oauth_refresh_tokens', 'nonce')) {
+            Schema::table('oauth_refresh_tokens', function (Blueprint $table) {
+                $table->string('nonce')->nullable()->after('access_token_id');
             });
         }
 

@@ -35,6 +35,7 @@ class RefreshToken extends Model
     protected $fillable = [
         'id',
         'access_token_id',
+        'nonce',
         'revoked',
         'expires_at',
     ];

@@ -8,6 +8,7 @@ use OneLogin\Saml2\Utils;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\URL;
 use App\Models\User;
+use Illuminate\Support\Str;
 
 /**
  * SAML服务类
@@ -208,7 +209,7 @@ class SamlService
             $user = new User();
             $user->email = $email;
             $user->nickname = $name ?: explode('@', $email)[0];
-            $user->password = app('hash')->make(str_random(16));
+            $user->password = app('hash')->make(Str::random(16));
             $user->score = option('user_initial_score');
             $user->permission = option('user_initial_permission');
             $user->register_at = get_datetime_string();
