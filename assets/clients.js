@@ -1,7 +1,31 @@
 /**
  * BlessingSkin OAuth 客户端管理页面脚本
  */
-blessing.event.on('mounted', () => {
+
+function onBlessingReady(callback) {
+    // 1. 优先监听 mounted 事件（适用于有 Vue 内容的页面）
+    if (blessing && blessing.event) {
+        blessing.event.on('mounted', callback);
+    }
+    
+    // 2. 降级方案：监听 DOMContentLoaded（适用于无 Vue 内容的页面）
+    // 注意：为了避免重复执行，可以设置一个标志位
+    let executed = false;
+    const wrappedCallback = () => {
+        if (executed) return;
+        executed = true;
+        callback();
+    };
+    
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', wrappedCallback);
+    } else {
+        // 如果 DOM 已经加载完成，直接执行
+        wrappedCallback();
+    }
+}
+
+onBlessingReady(() => {
   // 切换密钥显示/隐藏
   document.querySelectorAll('.toggle-secret').forEach(button => {
     button.addEventListener('click', function() {
@@ -31,7 +55,7 @@ blessing.event.on('mounted', () => {
     }
     
     try {
-      const response = await blessing.fetch.post('admin/oauth/clients', data);
+      const response = await blessing.fetch.post('/admin/oauth/clients', data);
       
       if (response.code === 0) {
         blessing.notify.toast.success(response.message);
@@ -74,7 +98,7 @@ blessing.event.on('mounted', () => {
     }
     
     try {
-      const response = await blessing.fetch.put(`admin/oauth/clients/${id}`, data);
+      const response = await blessing.fetch.put(`/admin/oauth/clients/${id}`, data);
       
       if (response.code === 0) {
         blessing.notify.toast.success(response.message);
@@ -95,7 +119,7 @@ blessing.event.on('mounted', () => {
       if (!confirm(blessing.i18n['blessing-skin-auth-service'].admin.confirmDelete)) return;
       
       try {
-        const response = await blessing.fetch.delete(`admin/oauth/clients/${id}`);
+        const response = await blessing.fetch.delete(`/admin/oauth/clients/${id}`);
         
         if (response.code === 0) {
           blessing.notify.toast.success(response.message);
